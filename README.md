@@ -55,3 +55,7 @@ Notes are stored in `~/.local/share/sticky-notes/notes.json`.
 GNOME on Wayland gives apps no way to keep their own window above or below others. The app
 therefore runs through XWayland, where GNOME honours the standard X11 "above", "below" and
 "sticky" window hints. Nothing needs configuring: it sets this up itself.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
