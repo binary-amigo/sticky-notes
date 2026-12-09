@@ -11,7 +11,9 @@ Header buttons, next to minimise / maximise / close:
           text size, start at login, delete note
 
 A note set behind other windows comes to the front while you use it (picked
-from the dock, Alt+Tab, or clicked) and goes back behind when you switch away.
+from the dock, Alt+Tab, or clicked) and goes back behind when you switch to
+another window. Sent behind while in use, it drops behind your windows at once
+and the dock or a click on it still brings it back.
 
 Notes save as you type, to ~/.local/share/sticky-notes/notes.json.
 The x button only closes a note: menu > Show all notes (or opening Sticky Notes
@@ -233,11 +235,11 @@ class WindowManagerState:
         self.net_wm_state = lib.XInternAtom(self.display, b"_NET_WM_STATE", False)
         self.names = {
             lib.XInternAtom(self.display, b"_NET_WM_STATE_" + flag.upper().encode(), False): flag
-            for flag in ("above", "below", "sticky")
+            for flag in ("above", "below", "sticky", "focused")
         }
 
     def read(self, xid):
-        """A set drawn from {'above', 'below', 'sticky'}, or None if it cannot tell."""
+        """A set drawn from {'above', 'below', 'sticky', 'focused'}, or None if it cannot tell."""
         if self.lib is None:
             return None
         kind, fmt = ctypes.c_ulong(), ctypes.c_int()
@@ -273,8 +275,11 @@ class NoteWindow(Gtk.ApplicationWindow):
         super().__init__(application=app)
         self.app = app
         self.note = note
-        # True while a "behind" note is brought to the front because it is in use.
+        # True while a "behind" note is kept out of the bottom layer because it
+        # is in use; it goes back there when another window is used.
         self.lifted = False
+        # Whether GNOME last reported this window as the one in use.
+        self.wm_focused = False
         app.windows[note["id"]] = self
 
         self.set_name(f"note-{note['id']}")
@@ -311,7 +316,6 @@ class NoteWindow(Gtk.ApplicationWindow):
         self.add_events(Gdk.EventMask.PROPERTY_CHANGE_MASK)
         self.connect("configure-event", self.on_configure)
         self.connect("property-notify-event", self.on_property_change)
-        self.connect("notify::is-active", self.on_active_changed)
         self.connect("delete-event", self.on_close)
         self.connect("destroy", self.on_destroy)
 
@@ -441,7 +445,16 @@ class NoteWindow(Gtk.ApplicationWindow):
         if level == "above":
             self.set_keep_above(True)
         if level == "below":
-            self.set_keep_below(True)
+            gdk_window = self.get_window()
+            if gdk_window is not None and self.wm_focused:
+                # In use: drop behind the other windows now, but stay out of
+                # the bottom layer until another window is used. GNOME raises a
+                # window picked from the dock only within its layer, so from
+                # the bottom layer the dock could not bring it back.
+                self.lifted = True
+                gdk_window.lower()
+            else:
+                self.set_keep_below(True)
         self.changed()
 
     def step_level(self, step):
@@ -563,23 +576,26 @@ class NoteWindow(Gtk.ApplicationWindow):
         if (level, workspaces) != (self.note["level"], self.note["all_workspaces"]):
             self.note["level"], self.note["all_workspaces"] = level, workspaces
             self.changed()
-        return False
 
-    def on_active_changed(self, *_):
         # GNOME raises a window picked from the dock or Alt+Tab only within its
         # layer, so a "behind" note would get the focus yet stay hidden. Lift
-        # it out of that layer while it is in use; put it back afterwards.
-        gdk_window = self.get_window()
-        if gdk_window is None:
-            return
-        if self.is_active() and self.note["level"] == "below" and not self.lifted:
-            self.lifted = True
-            self.set_keep_below(False)
-            gdk_window.raise_()
-        elif not self.is_active() and self.lifted:
-            self.lifted = False
-            if self.note["level"] == "below":
-                self.set_keep_below(True)
+        # it out of that layer while it is in use, and put it back once another
+        # window is. GNOME's focus flag is used rather than GTK's is-active,
+        # which also goes off while the note's own menu or dialog is open.
+        # Act only when the flag changes: every other state change (adding
+        # BELOW, say) arrives with it still set.
+        focused = "focused" in flags
+        if focused != self.wm_focused:
+            self.wm_focused = focused
+            if focused and self.note["level"] == "below" and not self.lifted:
+                self.lifted = True
+                self.set_keep_below(False)
+                self.get_window().raise_()
+            elif not focused and self.lifted:
+                self.lifted = False
+                if self.note["level"] == "below":
+                    self.set_keep_below(True)
+        return False
 
     def on_close(self, *_):
         if not self.note["text"].strip():
