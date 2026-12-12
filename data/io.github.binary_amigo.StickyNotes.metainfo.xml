@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.binary_amigo.StickyNotes</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Sticky Notes</name>
+  <summary>Notes that float above or below your other windows</summary>
+  <developer id="io.github.binary_amigo">
+    <name>Imran Khan</name>
+  </developer>
+
+  <description>
+    <p>
+      Desktop sticky notes that can float above every other window, sit behind them like a
+      note on the desktop, or behave like a normal window.
+    </p>
+    <ul>
+      <li>Choose a float level for each note: on top, normal, or behind other windows</li>
+      <li>A note kept behind comes to the front while you use it, then goes back</li>
+      <li>Give each note its own colour, opacity, text size and position</li>
+      <li>Show a note on every workspace, or on only one</li>
+      <li>Notes save as you type and survive a crash or a power cut</li>
+      <li>Optionally open your notes when you log in</li>
+    </ul>
+    <p>
+      Sticky Notes runs through XWayland, because GNOME on Wayland gives apps no way to keep
+      their own windows above or below others.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.binary_amigo.StickyNotes.desktop</launchable>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/binary-amigo/sticky-notes/main/docs/screenshot.png</image>
+      <caption>Notes at different float levels</caption>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://github.com/binary-amigo/sticky-notes</url>
+  <url type="bugtracker">https://github.com/binary-amigo/sticky-notes/issues</url>
+  <url type="vcs-browser">https://github.com/binary-amigo/sticky-notes</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#fde96e</color>
+    <color type="primary" scheme_preference="dark">#6b5d12</color>
+  </branding>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.0" date="2026-12-10">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

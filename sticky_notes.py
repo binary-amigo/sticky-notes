@@ -42,11 +42,19 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Pango  # noqa: E402,F401  (GdkX11 adds get_xid)
 
-APP_ID = "io.github.stickynotes.StickyNotes"
+APP_ID = "io.github.binary_amigo.StickyNotes"
+LEGACY_APP_ID = "io.github.stickynotes.StickyNotes"  # used before 1.0
 SCRIPT = os.path.abspath(__file__)
+# Inside a Flatpak, GLib's user dirs point into ~/.var/app/<APP_ID>/, so notes live there.
+IN_FLATPAK = os.path.exists("/.flatpak-info")
 DATA_DIR = os.environ.get("STICKY_NOTES_DIR") or os.path.join(GLib.get_user_data_dir(), "sticky-notes")
 DATA_FILE = os.path.join(DATA_DIR, "notes.json")
-AUTOSTART_FILE = os.path.join(GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
+AUTOSTART_DIR = os.path.join(GLib.get_user_config_dir(), "autostart")
+AUTOSTART_FILE = os.path.join(AUTOSTART_DIR, APP_ID + ".desktop")
+LEGACY_AUTOSTART_FILE = os.path.join(AUTOSTART_DIR, LEGACY_APP_ID + ".desktop")
+# A Flatpak cannot see the host's autostart folder: the Background portal writes the
+# entry there, and this file remembers whether we asked it to.
+FLATPAK_AUTOSTART_FLAG = os.path.join(GLib.get_user_config_dir(), "sticky-notes", "autostart")
 
 LEVELS = ("below", "normal", "above")  # lowest first
 LEVEL_NAMES = {"above": "On top", "normal": "Normal", "below": "Behind other windows"}
@@ -284,7 +292,7 @@ class NoteWindow(Gtk.ApplicationWindow):
 
         self.set_name(f"note-{note['id']}")
         self.get_style_context().add_class("sticky-note")
-        self.set_icon_name("sticky-notes")
+        self.set_icon_name(APP_ID)
         self.set_default_size(note["w"], note["h"])
         if note["x"] is not None and note["y"] is not None:
             self.move(note["x"], note["y"])
@@ -627,9 +635,17 @@ class StickyNotes(Gtk.Application):
             Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
         self.refresh_css()
-        autostart = Gio.SimpleAction.new_stateful(
-            "autostart", None, GLib.Variant.new_boolean(os.path.exists(AUTOSTART_FILE))
-        )
+        if IN_FLATPAK:
+            autostart_on = os.path.exists(FLATPAK_AUTOSTART_FLAG)
+        else:
+            if os.path.exists(LEGACY_AUTOSTART_FILE):  # carry the setting over to the new app ID
+                try:
+                    write_autostart_file()
+                    os.remove(LEGACY_AUTOSTART_FILE)
+                except OSError as err:
+                    print(f"sticky-notes: cannot move start at login entry: {err}", file=sys.stderr)
+            autostart_on = os.path.exists(AUTOSTART_FILE)
+        autostart = Gio.SimpleAction.new_stateful("autostart", None, GLib.Variant.new_boolean(autostart_on))
         autostart.connect("change-state", self.on_autostart)
         self.add_action(autostart)
         show_all = Gio.SimpleAction.new("show-all", None)
@@ -707,20 +723,87 @@ class StickyNotes(Gtk.Application):
         self.css.load_from_data("".join(css).encode())
 
     def on_autostart(self, action, value):
+        if IN_FLATPAK:
+            self.request_autostart(action, value)
+            return
         try:
             if value.get_boolean():
-                os.makedirs(os.path.dirname(AUTOSTART_FILE), exist_ok=True)
-                with open(AUTOSTART_FILE, "w", encoding="utf-8") as f:
-                    f.write(
-                        "[Desktop Entry]\nType=Application\nName=Sticky Notes\n"
-                        f'Exec="{SCRIPT}"\nIcon=sticky-notes\nX-GNOME-Autostart-enabled=true\n'
-                    )
+                write_autostart_file()
             elif os.path.exists(AUTOSTART_FILE):
                 os.remove(AUTOSTART_FILE)
         except OSError as err:
             print(f"sticky-notes: cannot change start at login: {err}", file=sys.stderr)
             return
         action.set_state(value)
+
+    def request_autostart(self, action, value):
+        """Ask the XDG Background portal to add or remove our login entry."""
+        enable = value.get_boolean()
+        bus = self.get_dbus_connection()
+        token = "sticky_notes_" + uuid.uuid4().hex
+        sender = bus.get_unique_name()[1:].replace(".", "_")
+        request_path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
+        subscription = None
+
+        def finish(ok):
+            if not ok:
+                return
+            try:
+                if enable:
+                    os.makedirs(os.path.dirname(FLATPAK_AUTOSTART_FLAG), exist_ok=True)
+                    open(FLATPAK_AUTOSTART_FLAG, "w").close()
+                elif os.path.exists(FLATPAK_AUTOSTART_FLAG):
+                    os.remove(FLATPAK_AUTOSTART_FLAG)
+            except OSError as err:
+                print(f"sticky-notes: cannot save start at login: {err}", file=sys.stderr)
+            action.set_state(value)
+
+        def on_response(conn, _sender, _path, _iface, _signal, params):
+            conn.signal_unsubscribe(subscription)
+            response, results = params.unpack()
+            ok = response == 0 and (not enable or results.get("autostart", False))
+            if not ok:
+                print("sticky-notes: start at login was not allowed", file=sys.stderr)
+            finish(ok)
+
+        def on_called(conn, result):
+            try:
+                conn.call_finish(result)
+            except GLib.Error as err:
+                conn.signal_unsubscribe(subscription)
+                print(f"sticky-notes: cannot change start at login: {err.message}", file=sys.stderr)
+                finish(False)
+
+        # Subscribe before calling, so a fast reply is not missed.
+        subscription = bus.signal_subscribe(
+            "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
+            request_path, None, Gio.DBusSignalFlags.NONE, on_response,
+        )
+        parent = ""
+        window = self.get_active_window()
+        if window is not None and window.get_window() is not None:
+            parent = f"x11:{window.get_window().get_xid():x}"
+        options = {
+            "handle_token": GLib.Variant("s", token),
+            "reason": GLib.Variant("s", "Open your sticky notes when you log in"),
+            "autostart": GLib.Variant("b", enable),
+            "commandline": GLib.Variant("as", ["sticky-notes"]),
+        }
+        bus.call(
+            "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Background", "RequestBackground",
+            GLib.Variant("(sa{sv})", (parent, options)), None,
+            Gio.DBusCallFlags.NONE, -1, None, on_called,
+        )
+
+
+def write_autostart_file():
+    os.makedirs(AUTOSTART_DIR, exist_ok=True)
+    with open(AUTOSTART_FILE, "w", encoding="utf-8") as f:
+        f.write(
+            "[Desktop Entry]\nType=Application\nName=Sticky Notes\n"
+            f'Exec="{SCRIPT}"\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\n'
+        )
 
 
 def main():

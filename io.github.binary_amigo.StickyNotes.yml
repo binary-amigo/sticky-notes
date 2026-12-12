@@ -1,0 +1,22 @@
+id: io.github.binary_amigo.StickyNotes
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: sticky-notes
+finish-args:
+  # X11 on purpose: GNOME on Wayland gives apps no way to keep a window above or below
+  # others, so the app runs through XWayland, where the X11 above/below hints work.
+  - --socket=x11
+  - --share=ipc
+modules:
+  - name: sticky-notes
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 sticky_notes.py /app/bin/sticky-notes
+      - install -Dm644 sticky-notes.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 data/${FLATPAK_ID}.desktop -t /app/share/applications
+      - install -Dm644 data/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo
+    sources:
+      # For local builds. The Flathub manifest uses a git source pinned to a release tag.
+      - type: dir
+        path: .

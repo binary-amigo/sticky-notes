@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Sticky Notes
+Comment=Notes that float above (or below) your other windows
+Exec=sticky-notes
+Icon=io.github.binary_amigo.StickyNotes
+Terminal=false
+Categories=Utility;
+Keywords=note;notes;sticky;memo;post-it;
+StartupWMClass=StickyNotes
+Actions=new-note;show-all;
+
+[Desktop Action new-note]
+Name=New Note
+Exec=sticky-notes --new-note
+
+[Desktop Action show-all]
+Name=Show All Notes
+Exec=sticky-notes

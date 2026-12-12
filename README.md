@@ -18,6 +18,23 @@ behind them like a note on the desktop, or behave like a normal window.
 
 ## Install
 
+### Flatpak
+
+Build and install locally (needs `flatpak-builder` and the Flathub remote):
+
+```sh
+flatpak-builder --user --install --install-deps-from=flathub --force-clean \
+    build-dir io.github.binary_amigo.StickyNotes.yml
+flatpak run io.github.binary_amigo.StickyNotes
+```
+
+The Flatpak keeps its notes in
+`~/.var/app/io.github.binary_amigo.StickyNotes/data/sticky-notes/notes.json`. To bring over
+notes from a script install, close Sticky Notes and copy
+`~/.local/share/sticky-notes/notes.json` to that folder.
+
+### From source
+
 Needs Python 3 with GTK 3 bindings (already present on a standard Ubuntu desktop):
 
 ```sh
@@ -48,7 +65,7 @@ dock icon for **New Note** and **Show All Notes**.
 The × button only closes a note; **☰ → Show all notes** brings it back. A note closed while
 empty is discarded. **☰ → Delete note** removes one for good.
 
-Notes are stored in `~/.local/share/sticky-notes/notes.json`.
+Notes are stored in `~/.local/share/sticky-notes/notes.json` (see above for the Flatpak).
 
 ## Why it runs on X11 (XWayland)
 
